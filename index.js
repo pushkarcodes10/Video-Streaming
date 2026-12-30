@@ -48,6 +48,48 @@ app.get("/", (req, res) => {
   res.send("Hello World");
 });
 
+app.get("/videos", async (req, res) => {
+  const coursesPath = path.resolve("uploads", "courses");
+  let entries;
+
+  try {
+    entries = await fs.promises.readdir(coursesPath, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.json({ videos: [] });
+    }
+    throw error;
+  }
+
+  const videos = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+
+    const playlistPath = path.join(coursesPath, entry.name, "index.m3u8");
+    try {
+      const playlistStat = await fs.promises.stat(playlistPath);
+      if (playlistStat.isFile()) {
+        videos.push({
+          id: entry.name,
+          videoUrl: `${req.protocol}://${req.get("host")}/uploads/courses/${entry.name}/index.m3u8`,
+          modifiedAt: playlistStat.mtimeMs,
+        });
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+
+  videos.sort((first, second) => second.modifiedAt - first.modifiedAt);
+  res.json({
+    videos: videos.map(({ id, videoUrl }) => ({ id, videoUrl })),
+  });
+});
+
 app.post("/upload", upload.single("file"), function (req, res) {
   const lessonId = uuidv4();
   const videoPath = req.file.path;
@@ -67,7 +109,7 @@ app.post("/upload", upload.single("file"), function (req, res) {
     }
     console.log(`stdout: ${stdout}`);
     console.log(`stderr: ${stderr}`);
-    const videoUrl = `http://localhost:8000/uploads/courses/${lessonId}/index.m3u8`;
+    const videoUrl = `${req.protocol}://${req.get("host")}/uploads/courses/${lessonId}/index.m3u8`;
 
     res.json({
       message: "Video converted to HLS format",
